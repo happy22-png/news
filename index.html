@@ -7,12 +7,38 @@
   <style>
     :root { color-scheme: light dark; }
     body { margin: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f4f6f8; color: #111; }
-    header { padding: 20px; background: #123; color: white; display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+    header { 
+      position: sticky; 
+      top: 0; 
+      z-index: 100;
+      padding: 20px; 
+      background: #123; 
+      color: white; 
+      display: flex; 
+      justify-content: space-between; 
+      gap: 12px; 
+      align-items: center; 
+      flex-wrap: wrap;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+    }
     h1 { margin: 0; font-size: 22px; }
     button { border: 0; border-radius: 10px; padding: 10px 14px; cursor: pointer; font-weight: 700; }
-    main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 16px; }
+    
+    /* 2단 반응형 그리드로 스타일 조정 (지역 언론사 / 구글 검색) */
+    main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 16px; }
     section { background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 18px rgba(0,0,0,.08); }
     section h2 { margin: 0; padding: 14px 16px; background: #eaf0f6; font-size: 18px; }
+    
+    /* 선택 박스 및 키워드 컨테이너 스타일 */
+    .selector-container { padding: 10px 16px; background: #f9f9f9; border-bottom: 1px solid #eee; display: flex; gap: 8px; align-items: center; }
+    select { padding: 8px 12px; border-radius: 8px; border: 1px solid #ddd; font-size: 14px; font-weight: 600; font-family: inherit; cursor: pointer; outline: none; background: white; }
+    select:focus { border-color: #0070f3; }
+    
+    .keyword-container { padding: 10px 16px; background: #f9f9f9; border-bottom: 1px solid #eee; display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn-kw { padding: 6px 10px; font-size: 12px; border-radius: 6px; border: 1px solid #ddd; background: white; font-weight: 500; transition: all 0.2s; }
+    .btn-kw:hover { background: #eee; }
+    .btn-kw.active { background: #0070f3; color: white; border-color: #0070f3; font-weight: bold; }
+
     .meta { padding: 10px 16px; font-size: 12px; color: #666; border-bottom: 1px solid #eee; }
     ul { list-style: none; margin: 0; padding: 0; }
     li { padding: 14px 16px; border-bottom: 1px solid #eee; }
@@ -20,26 +46,30 @@
     a:hover { text-decoration: underline; }
     .title { font-weight: 800; line-height: 1.35; }
     .subtitle { margin-top: 6px; color: #555; font-size: 14px; line-height: 1.45; }
-    /* 기사 날짜 표시용 스타일 추가 */
     .pub-date { margin-top: 6px; font-size: 11px; color: #999; text-align: right; }
     .status { padding: 16px; color: #777; }
-    @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
   <header>
     <h1>제주 뉴스 대시보드</h1>
-    <button onclick="loadAll()">새로고침해서 불러오기</button>
+    <button onclick="loadAll()">전체 새로고침</button>
   </header>
   <main id="app"></main>
 
   <script>
-    // 다음뉴스(daum) 제거 후 구글 검색(google_uam)으로 소스 변경
-    const sources = [
-      ['headlinejeju', '헤드라인제주'],
-      ['jejusori', '제주의소리'],
-      ['google_uam', '구글 검색 (제주 UAM)']
+    // 4개 언론사 정보 리스트
+    const localMediaOptions = [
+      { key: 'headlinejeju', name: '헤드라인제주' },
+      { key: 'jejusori', name: '제주의소리' },
+      { key: 'jejunews', name: '제주일보' },
+      { key: 'ihalla', name: '한라일보' }
     ];
+
+    // 대시보드 현재 선택 상태 관리
+    let currentLocalSource = 'headlinejeju';
+    let currentGoogleKeyword = '제주 UAM';
 
     const app = document.getElementById('app');
 
@@ -47,7 +77,6 @@
       return String(text).replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
     }
 
-    // 날짜 포맷 함수 추가 (예: "06.19 17:05")
     function formatDate(dateStr) {
       if (!dateStr) return '';
       const d = new Date(dateStr);
@@ -55,20 +84,74 @@
       return `${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     }
 
-    function makeSection(key, name) {
-      return `<section id="${key}"><h2>${name}</h2><div class="status">불러오는 중...</div></section>`;
+    // 레이아웃 스켈레톤 렌더링
+    function renderLayout() {
+      // 1번째 단: 지역 언론사 선택형 컴포넌트
+      let localSectionHtml = `
+        <section id="local_news_section">
+          <h2>지역 언론사 종합</h2>
+          <div class="selector-container">
+            <select id="mediaSelect" onchange="changeLocalSource(this.value)">
+              ${localMediaOptions.map(opt => `<option value="${opt.key}" ${opt.key === currentLocalSource ? 'selected' : ''}>${opt.name}</option>`).join('')}
+            </select>
+          </div>
+          <div class="status">불러오는 중...</div>
+        </section>
+      `;
+
+      // 2번째 단: 구글 검색 키워드형 컴포넌트
+      let googleSectionHtml = `
+        <section id="google_news_section">
+          <h2>구글 뉴스 검색</h2>
+          <div class="keyword-container">
+            <button class="btn-kw ${currentGoogleKeyword === '제주 UAM' ? 'active' : ''}" onclick="changeGoogleKeyword('제주 UAM')">제주 UAM</button>
+            <button class="btn-kw ${currentGoogleKeyword === 'Joby Aviation' ? 'active' : ''}" onclick="changeGoogleKeyword('Joby Aviation')">Joby Aviation</button>
+            <button class="btn-kw ${currentGoogleKeyword === 'UAM' ? 'active' : ''}" onclick="changeGoogleKeyword('UAM')">UAM</button>
+          </div>
+          <div class="status">불러오는 중...</div>
+        </section>
+      `;
+
+      app.innerHTML = localSectionHtml + googleSectionHtml;
     }
 
-    async function loadSource(key) {
-      const section = document.getElementById(key);
-      section.innerHTML = `<h2>${sources.find(s => s[0] === key)[1]}</h2><div class="status">불러오는 중...</div>`;
-      try {
-        const res = await fetch(`/api/news?source=${encodeURIComponent(key)}`);
-        const data = await res.json();
-        if (!res.ok || data.error) throw new Error(data.detail || data.error || '불러오기 실패');
+    // 통용되는 뉴스 피드 비동기 fetch 및 바인딩 데이터 처리 함수
+    async function fetchAndBind(sectionId, sourceKey, googleKeyword = '') {
+      const section = document.getElementById(sectionId);
+      
+      // 기존 잔여 엘리먼트 클리어 및 로딩 처리
+      const oldList = section.querySelector('ul'); if (oldList) oldList.remove();
+      const oldMeta = section.querySelector('.meta'); if (oldMeta) oldMeta.remove();
+      
+      let statusDiv = section.querySelector('.status');
+      if (!statusDiv) {
+        statusDiv = document.createElement('div');
+        statusDiv.className = 'status';
+        section.appendChild(statusDiv);
+      }
+      statusDiv.innerText = '불러오는 중...';
 
-        // 리스트 매핑 시 기사별 발행일(pub-date) 노출하도록 보완
-        const list = data.articles.map(item => `
+      try {
+        let url = `/api/news?source=${encodeURIComponent(sourceKey)}`;
+        if (sourceKey === 'google_uam' && googleKeyword) {
+          url += `&keyword=${encodeURIComponent(googleKeyword)}`;
+        }
+
+        const res = await fetch(url);
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.detail || data.error || '데이터 수집 실패');
+
+        statusDiv.remove();
+
+        // 제목 매핑 타이틀 업데이트
+        section.querySelector('h2').innerText = data.source;
+
+        const metaDiv = document.createElement('div');
+        metaDiv.className = 'meta';
+        metaDiv.innerText = `마지막 불러오기: ${new Date(data.updatedAt).toLocaleString('ko-KR')}`;
+        section.appendChild(metaDiv);
+
+        const listHtml = data.articles.map(item => `
           <li>
             <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">
               <div class="title">${escapeHtml(item.title)}</div>
@@ -77,18 +160,37 @@
             </a>
           </li>`).join('');
 
-        section.innerHTML = `
-          <h2>${escapeHtml(data.source)}</h2>
-          <div class="meta">마지막 불러오기: ${new Date(data.updatedAt).toLocaleString('ko-KR')}</div>
-          <ul>${list || '<li>표시할 기사가 없습니다.</li>'}</ul>`;
+        const ulList = document.createElement('ul');
+        ulList.innerHTML = listHtml || '<li>표시할 기사가 없습니다.</li>';
+        section.appendChild(ulList);
+
       } catch (err) {
-        section.innerHTML += `<div class="status">불러오기 실패: ${escapeHtml(err.message)}</div>`;
+        statusDiv.innerText = `불러오기 실패: ${err.message}`;
       }
     }
 
+    // 선택박스 언론사 변경시 핸들러
+    function changeLocalSource(newKey) {
+      currentLocalSource = newKey;
+      fetchAndBind('local_news_section', currentLocalSource);
+    }
+
+    // 구글 키워드 변경시 핸들러
+    function changeGoogleKeyword(newKeyword) {
+      currentGoogleKeyword = newKeyword;
+      const buttons = document.querySelectorAll('.btn-kw');
+      buttons.forEach(btn => {
+        if (btn.innerText === newKeyword) btn.classList.add('active');
+        else btn.classList.remove('active');
+      });
+      fetchAndBind('google_news_section', 'google_uam', currentGoogleKeyword);
+    }
+
+    // 초기화 및 전체 불러오기 함수
     function loadAll() {
-      app.innerHTML = sources.map(([key, name]) => makeSection(key, name)).join('');
-      sources.forEach(([key]) => loadSource(key));
+      renderLayout();
+      fetchAndBind('local_news_section', currentLocalSource);
+      fetchAndBind('google_news_section', 'google_uam', currentGoogleKeyword);
     }
 
     loadAll();
