@@ -20,6 +20,8 @@
     a:hover { text-decoration: underline; }
     .title { font-weight: 800; line-height: 1.35; }
     .subtitle { margin-top: 6px; color: #555; font-size: 14px; line-height: 1.45; }
+    /* 기사 날짜 표시용 스타일 추가 */
+    .pub-date { margin-top: 6px; font-size: 11px; color: #999; text-align: right; }
     .status { padding: 16px; color: #777; }
     @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
   </style>
@@ -32,16 +34,25 @@
   <main id="app"></main>
 
   <script>
+    // 다음뉴스(daum) 제거 후 구글 검색(google_uam)으로 소스 변경
     const sources = [
       ['headlinejeju', '헤드라인제주'],
       ['jejusori', '제주의소리'],
-      ['daum', '다음뉴스']
+      ['google_uam', '구글 검색 (제주 UAM)']
     ];
 
     const app = document.getElementById('app');
 
     function escapeHtml(text = '') {
       return String(text).replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+    }
+
+    // 날짜 포맷 함수 추가 (예: "06.19 17:05")
+    function formatDate(dateStr) {
+      if (!dateStr) return '';
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return '';
+      return `${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     }
 
     function makeSection(key, name) {
@@ -56,11 +67,13 @@
         const data = await res.json();
         if (!res.ok || data.error) throw new Error(data.detail || data.error || '불러오기 실패');
 
+        // 리스트 매핑 시 기사별 발행일(pub-date) 노출하도록 보완
         const list = data.articles.map(item => `
           <li>
             <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">
               <div class="title">${escapeHtml(item.title)}</div>
               ${item.subtitle ? `<div class="subtitle">${escapeHtml(item.subtitle)}</div>` : ''}
+              ${item.published ? `<div class="pub-date">${formatDate(item.published)}</div>` : ''}
             </a>
           </li>`).join('');
 
