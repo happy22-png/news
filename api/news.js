@@ -12,10 +12,12 @@ const SOURCES = {
     site: 'https://www.jejusori.net',
     feed: 'https://www.jejusori.net/rss/allArticle.xml'
   },
-  daum: {
-    name: '다음뉴스',
-    site: 'https://news.daum.net',
-    feed: 'https://news.daum.net/rss/today/primary/all'
+  // 다음뉴스 대신 구글 검색(제주 UAM) 피드 추가
+  google_uam: {
+    name: '구글 검색 (제주 UAM)',
+    site: 'https://news.google.com',
+    // '제주 UAM'을 검색어로 지정하고 최신순(ceid=KR:ko)으로 설정한 구글 뉴스 RSS
+    feed: 'https://news.google.com/rss/search?q=' + encodeURIComponent('제주 UAM') + '&hl=ko&gl=KR&ceid=KR:ko'
   }
 };
 
@@ -44,7 +46,8 @@ async function fetchFeed(source) {
     title: stripHtml(item.title),
     subtitle: stripHtml(item.subtitle || item.description || item.content || '').slice(0, 180),
     url: item.link,
-    published: item.published || item.publishedTime || item.updated || ''
+    // 날짜 데이터 추출 안정성 강화
+    published: item.published || item.publishedTime || item.updated || new Date().toISOString()
   }));
 }
 
@@ -57,9 +60,10 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(204).end();
 
   const key = req.query.source;
+  // 허용 키값 목록 수정
   if (!key || !SOURCES[key]) {
     return res.status(400).json({
-      error: 'source must be one of: headlinejeju, jejusori, daum'
+      error: 'source must be one of: headlinejeju, jejusori, google_uam'
     });
   }
 
@@ -67,6 +71,10 @@ export default async function handler(req, res) {
 
   try {
     const articles = await fetchFeed(source);
+    
+    // 구글 검색 결과 등 모든 소스가 확실하게 날짜 내림차순(최신순)으로 정렬되도록 보정
+    articles.sort((a, b) => new Date(b.published) - new Date(a.published));
+
     return res.status(200).json({
       source: source.name,
       site: source.site,
