@@ -24,14 +24,14 @@
     h1 { margin: 0; font-size: 22px; }
     button { border: 0; border-radius: 10px; padding: 10px 14px; cursor: pointer; font-weight: 700; }
     
-    /* 2단 반응형 그리드로 스타일 조정 (지역 언론사 / 구글 검색) */
-    main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 16px; }
+    /* 비교 분석을 위해 3단 반응형 그리드(언론사A / 언론사B / 구글검색)로 확장 */
+    main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 16px; }
     section { background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 18px rgba(0,0,0,.08); }
     section h2 { margin: 0; padding: 14px 16px; background: #eaf0f6; font-size: 18px; }
     
     /* 선택 박스 및 키워드 컨테이너 스타일 */
     .selector-container { padding: 10px 16px; background: #f9f9f9; border-bottom: 1px solid #eee; display: flex; gap: 8px; align-items: center; }
-    select { padding: 8px 12px; border-radius: 8px; border: 1px solid #ddd; font-size: 14px; font-weight: 600; font-family: inherit; cursor: pointer; outline: none; background: white; }
+    select { padding: 8px 12px; border-radius: 8px; border: 1px solid #ddd; font-size: 14px; font-weight: 600; font-family: inherit; cursor: pointer; outline: none; background: white; width: 100%; }
     select:focus { border-color: #0070f3; }
     
     .keyword-container { padding: 10px 16px; background: #f9f9f9; border-bottom: 1px solid #eee; display: flex; gap: 6px; flex-wrap: wrap; }
@@ -48,7 +48,10 @@
     .subtitle { margin-top: 6px; color: #555; font-size: 14px; line-height: 1.45; }
     .pub-date { margin-top: 6px; font-size: 11px; color: #999; text-align: right; }
     .status { padding: 16px; color: #777; }
-    @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+    
+    /* 태블릿이나 모바일 환경 변환 해상도 조절 */
+    @media (max-width: 1100px) { main { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 750px) { main { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -59,7 +62,6 @@
   <main id="app"></main>
 
   <script>
-    // 4개 언론사 정보 리스트
     const localMediaOptions = [
       { key: 'headlinejeju', name: '헤드라인제주' },
       { key: 'jejusori', name: '제주의소리' },
@@ -67,8 +69,9 @@
       { key: 'ihalla', name: '한라일보' }
     ];
 
-    // 대시보드 현재 선택 상태 관리
-    let currentLocalSource = 'headlinejeju';
+    // 3개 단의 현재 독립 상태 관리 (초기값 분리)
+    let currentSourceA = 'headlinejeju';
+    let currentSourceB = 'jejusori'; // 겹치지 않게 두 번째 매체로 초기값 설정
     let currentGoogleKeyword = '제주 UAM';
 
     const app = document.getElementById('app');
@@ -84,22 +87,35 @@
       return `${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     }
 
-    // 레이아웃 스켈레톤 렌더링
+    // 3단 레이아웃 스켈레톤 생성
     function renderLayout() {
-      // 1번째 단: 지역 언론사 선택형 컴포넌트
-      let localSectionHtml = `
-        <section id="local_news_section">
-          <h2>지역 언론사 종합</h2>
+      // 1번째 단: 지역 언론사 탭 A
+      let localSectionA = `
+        <section id="local_A_section">
+          <h2>지역 언론사 A</h2>
           <div class="selector-container">
-            <select id="mediaSelect" onchange="changeLocalSource(this.value)">
-              ${localMediaOptions.map(opt => `<option value="${opt.key}" ${opt.key === currentLocalSource ? 'selected' : ''}>${opt.name}</option>`).join('')}
+            <select onchange="changeLocalSource('A', this.value)">
+              ${localMediaOptions.map(opt => `<option value="${opt.key}" ${opt.key === currentSourceA ? 'selected' : ''}>${opt.name}</option>`).join('')}
             </select>
           </div>
           <div class="status">불러오는 중...</div>
         </section>
       `;
 
-      // 2번째 단: 구글 검색 키워드형 컴포넌트
+      // 2번째 단: 지역 언론사 탭 B (비교용)
+      let localSectionB = `
+        <section id="local_B_section">
+          <h2>지역 언론사 B</h2>
+          <div class="selector-container">
+            <select onchange="changeLocalSource('B', this.value)">
+              ${localMediaOptions.map(opt => `<option value="${opt.key}" ${opt.key === currentSourceB ? 'selected' : ''}>${opt.name}</option>`).join('')}
+            </select>
+          </div>
+          <div class="status">불러오는 중...</div>
+        </section>
+      `;
+
+      // 3번째 단: 구글 검색 뉴스
       let googleSectionHtml = `
         <section id="google_news_section">
           <h2>구글 뉴스 검색</h2>
@@ -112,14 +128,13 @@
         </section>
       `;
 
-      app.innerHTML = localSectionHtml + googleSectionHtml;
+      app.innerHTML = localSectionA + localSectionB + googleSectionHtml;
     }
 
-    // 통용되는 뉴스 피드 비동기 fetch 및 바인딩 데이터 처리 함수
+    // 데이터 호출 및 노출 공통 유틸리티
     async function fetchAndBind(sectionId, sourceKey, googleKeyword = '') {
       const section = document.getElementById(sectionId);
       
-      // 기존 잔여 엘리먼트 클리어 및 로딩 처리
       const oldList = section.querySelector('ul'); if (oldList) oldList.remove();
       const oldMeta = section.querySelector('.meta'); if (oldMeta) oldMeta.remove();
       
@@ -143,7 +158,7 @@
 
         statusDiv.remove();
 
-        // 제목 매핑 타이틀 업데이트
+        // 섹션 상단 <h2> 타이틀 업데이트
         section.querySelector('h2').innerText = data.source;
 
         const metaDiv = document.createElement('div');
@@ -169,10 +184,15 @@
       }
     }
 
-    // 선택박스 언론사 변경시 핸들러
-    function changeLocalSource(newKey) {
-      currentLocalSource = newKey;
-      fetchAndBind('local_news_section', currentLocalSource);
+    // 타겟 탭(A 또는 B)을 구분하여 피드를 리프레쉬하는 핸들러
+    function changeLocalSource(target, newKey) {
+      if (target === 'A') {
+        currentSourceA = newKey;
+        fetchAndBind('local_A_section', currentSourceA);
+      } else {
+        currentSourceB = newKey;
+        fetchAndBind('local_B_section', currentSourceB);
+      }
     }
 
     // 구글 키워드 변경시 핸들러
@@ -186,10 +206,11 @@
       fetchAndBind('google_news_section', 'google_uam', currentGoogleKeyword);
     }
 
-    // 초기화 및 전체 불러오기 함수
+    // 첫 진입 및 전체 새로고침
     function loadAll() {
       renderLayout();
-      fetchAndBind('local_news_section', currentLocalSource);
+      fetchAndBind('local_A_section', currentSourceA);
+      fetchAndBind('local_B_section', currentSourceB);
       fetchAndBind('google_news_section', 'google_uam', currentGoogleKeyword);
     }
 
