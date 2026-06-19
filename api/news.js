@@ -2,6 +2,7 @@ import { extract } from '@extractus/feed-extractor';
 import * as cheerio from 'cheerio';
 
 const SOURCES = {
+  // 4개 언론사를 하나의 공통 구조로 정의
   headlinejeju: {
     name: '헤드라인제주',
     site: 'https://www.headlinejeju.co.kr',
@@ -12,12 +13,20 @@ const SOURCES = {
     site: 'https://www.jejusori.net',
     feed: 'https://www.jejusori.net/rss/allArticle.xml'
   },
-  // 다음뉴스 대신 구글 검색(제주 UAM) 피드 추가
+  jejunews: {
+    name: '제주일보',
+    site: 'http://www.jejunews.com',
+    feed: 'http://www.jejunews.com/rss/allArticle.xml'
+  },
+  ihalla: {
+    name: '한라일보',
+    site: 'https://www.ihalla.com',
+    feed: 'https://www.ihalla.com/rss/allArticle.xml'
+  },
   google_uam: {
-    name: '구글 검색 (제주 UAM)',
+    name: '구글 뉴스 검색',
     site: 'https://news.google.com',
-    // '제주 UAM'을 검색어로 지정하고 최신순(ceid=KR:ko)으로 설정한 구글 뉴스 RSS
-    feed: 'https://news.google.com/rss/search?q=' + encodeURIComponent('제주 UAM') + '&hl=ko&gl=KR&ceid=KR:ko'
+    feed: 'https://news.google.com/rss/search?hl=ko&gl=KR&ceid=KR:ko&q='
   }
 };
 
@@ -32,8 +41,13 @@ function stripHtml(value = '') {
     .trim();
 }
 
-async function fetchFeed(source) {
-  const feed = await extract(source.feed, {
+async function fetchFeed(source, keyword = '') {
+  let feedUrl = source.feed;
+  if (source.name === '구글 뉴스 검색') {
+    feedUrl = source.feed + encodeURIComponent(keyword || '제주 UAM');
+  }
+
+  const feed = await extract(feedUrl, {
     getExtraEntryFields: (feedEntry) => {
       const $ = cheerio.load(feedEntry.description || '');
       return {
@@ -46,7 +60,6 @@ async function fetchFeed(source) {
     title: stripHtml(item.title),
     subtitle: stripHtml(item.subtitle || item.description || item.content || '').slice(0, 180),
     url: item.link,
-    // 날짜 데이터 추출 안정성 강화
     published: item.published || item.publishedTime || item.updated || new Date().toISOString()
   }));
 }
@@ -60,23 +73,22 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(204).end();
 
   const key = req.query.source;
-  // 허용 키값 목록 수정
+  const keyword = req.query.keyword;
+
   if (!key || !SOURCES[key]) {
     return res.status(400).json({
-      error: 'source must be one of: headlinejeju, jejusori, google_uam'
+      error: '존재하지 않는 뉴스 소스입니다.'
     });
   }
 
   const source = SOURCES[key];
 
   try {
-    const articles = await fetchFeed(source);
-    
-    // 구글 검색 결과 등 모든 소스가 확실하게 날짜 내림차순(최신순)으로 정렬되도록 보정
+    const articles = await fetchFeed(source, keyword);
     articles.sort((a, b) => new Date(b.published) - new Date(a.published));
 
     return res.status(200).json({
-      source: source.name,
+      source: key === 'google_uam' ? `구글 검색 (${keyword || '제주 UAM'})` : source.name,
       site: source.site,
       updatedAt: new Date().toISOString(),
       articles
